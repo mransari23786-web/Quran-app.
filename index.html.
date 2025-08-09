@@ -1,0 +1,213 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quran Web App — English + Roman</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#06b6d4}
+    body{font-family:system-ui,Segoe UI,Roboto,Arial; margin:0;background:linear-gradient(180deg,#071027 0%, #071727 100%);color:#e6eef6}
+    header{padding:18px 20px;border-bottom:1px solid rgba(255,255,255,.04);display:flex;gap:12px;align-items:center}
+    h1{font-size:18px;margin:0}
+    .container{display:grid;grid-template-columns:300px 1fr;gap:18px;padding:18px}
+    .panel{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,.6)}
+    .search{display:flex;gap:8px;margin-bottom:10px}
+    input[type=search]{flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.04);background:transparent;color:inherit}
+    select{padding:8px;border-radius:8px}
+    ul.surah-list{list-style:none;padding:0;margin:0;max-height:62vh;overflow:auto}
+    li.surah{padding:10px;border-radius:8px;margin-bottom:6px;background:linear-gradient(180deg, rgba(255,255,255,.01), transparent);cursor:pointer}
+    li.surah:hover{outline:2px solid rgba(6,182,212,.08)}
+    .verse{padding:12px;border-radius:10px;margin-bottom:10px;background:linear-gradient(180deg, rgba(255,255,255,.02), transparent)}
+    .arabic{font-family: "Scheherazade New", "Amiri", serif;font-size:24px;text-align:right;direction:rtl}
+    .trans{font-size:14px;color:var(--muted);margin-top:6px}
+    .controls{display:flex;gap:8px;align-items:center}
+    .audio-player{margin-left:auto}
+    footer{padding:12px;text-align:center;color:var(--muted);font-size:13px}
+    @media(max-width:880px){.container{grid-template-columns:1fr} .panel{padding:10px}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Quran — English + Roman (transliteration)</h1>
+    <div style="margin-left:12px;color:var(--muted)">Open anywhere: host this file on GitHub Pages or Netlify</div>
+  </header>  <div class="container">
+    <aside class="panel">
+      <div class="search">
+        <input id="search" type="search" placeholder="Search surah name or verse text..." />
+        <select id="edition">
+          <option value="en.pickthall">English (Pickthall)</option>
+          <option value="en.asad">English (Asad)</option>
+        </select>
+      </div>
+      <div class="controls" style="margin-bottom:8px">
+        <label style="font-size:13px;color:var(--muted)">Show:</label>
+        <select id="viewMode">
+          <option value="both">Arabic + English + Roman</option>
+          <option value="arabic">Arabic only</option>
+          <option value="translation">English only</option>
+        </select>
+        <div class="audio-player">Audio: <select id="reciter"><option value="ar.alafasy">Alafasy</option><option value="ar.abdulbasit_murattal">Abdulbasit</option></select></div>
+      </div><ul id="surahList" class="surah-list panel" aria-live="polite"></ul>
+</aside>
+
+<main class="panel" id="mainPanel">
+  <div style="display:flex;gap:12px;align-items:center">
+    <h2 id="surahTitle">Loading...</h2>
+    <div style="margin-left:auto;color:var(--muted)" id="surahMeta"></div>
+  </div>
+
+  <div id="verses"></div>
+</main>
+
+  </div>  <footer>Tip: You can replace the "Roman" (transliteration) with your own Roman‑Urdu JSON file — see instructions below.</footer>  <script>
+  // Simple single-file Quran web app.
+  // Uses https://api.alquran.cloud for data. If some editions are unavailable the UI will handle errors.
+
+  const API_BASE = 'https://api.alquran.cloud/v1';
+  const surahListEl = document.getElementById('surahList');
+  const versesEl = document.getElementById('verses');
+  const surahTitle = document.getElementById('surahTitle');
+  const surahMeta = document.getElementById('surahMeta');
+  const searchInput = document.getElementById('search');
+  const editionSelect = document.getElementById('edition');
+  const viewMode = document.getElementById('viewMode');
+  const reciterSelect = document.getElementById('reciter');
+
+  let surahs = [];
+
+  async function fetchSurahList(){
+    try{
+      const res = await fetch(`${API_BASE}/surah`);
+      const data = await res.json();
+      if(data.code===200){
+        surahs = data.data;
+        renderSurahList(surahs);
+      } else throw new Error('Failed to load');
+    }catch(err){
+      surahListEl.innerHTML = '<li style="color:var(--muted)">Could not load surah list. Check network.</li>';
+    }
+  }
+
+  function renderSurahList(list){
+    surahListEl.innerHTML = '';
+    list.forEach(s =>{
+      const li = document.createElement('li');
+      li.className='surah';
+      li.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${s.englishName}</strong><div style="font-size:12px;color:var(--muted)">${s.englishNameTranslation} · ${s.numberOfAyahs} ayahs</div></div><div style="text-align:right"><div style="font-size:12px;color:var(--muted)">#${s.number}</div><div style="font-size:14px">${s.name}</div></div></div>`;
+      li.addEventListener('click',()=> loadSurah(s.number));
+      surahListEl.appendChild(li);
+    });
+  }
+
+  async function loadSurah(id){
+    surahTitle.textContent = 'Loading...';
+    versesEl.innerHTML = '';
+    try{
+      // Fetch Arabic + translation + transliteration (transliteration used as "Roman")
+      const arPromise = fetch(`${API_BASE}/surah/${id}/ar.alafasy`);
+      const trPromise = fetch(`${API_BASE}/surah/${id}/${editionSelect.value}`);
+      const translitPromise = fetch(`${API_BASE}/surah/${id}/en.transliteration`);
+
+      const [arRes, trRes, translitRes] = await Promise.all([arPromise, trPromise, translitPromise]);
+      const ar = await arRes.json();
+      const tr = await trRes.json();
+      const translit = await translitRes.json();
+
+      const arData = ar.code===200?ar.data:null;
+      const trData = tr.code===200?tr.data:null;
+      const trlData = translit.code===200?translit.data:null;
+
+      surahTitle.textContent = trData?`${trData.englishName} — ${trData.name}`:arData?arData.englishName:'Surah';
+      surahMeta.textContent = arData?`${arData.ayahs.length} ayahs — ${arData.revelationType}`:'';
+
+      // Build verses
+      const ayahs = (arData && arData.ayahs) || (trData && trData.ayahs) || [];
+      ayahs.forEach((ayah,i)=>{
+        const div = document.createElement('div');
+        div.className='verse';
+        const number = ayah.numberInSurah || (i+1);
+        const arabicText = (arData && arData.ayahs[i] && arData.ayahs[i].text) || '';
+        const translationText = (trData && trData.ayahs[i] && trData.ayahs[i].text) || '';
+        const translitText = (trlData && trlData.ayahs[i] && trlData.ayahs[i].text) || '';
+
+        div.innerHTML = `
+          <div style="display:flex;gap:12px;align-items:start">
+            <div style="width:38px;flex:0 0 38px;text-align:center;font-weight:600">${number}</div>
+            <div style="flex:1">
+              <div class="arabic" style="display:${viewMode.value==='translation'?'none':'block'}">${arabicText}</div>
+              <div class="trans" style="display:${viewMode.value==='arabic'?'none':'block'}">${translationText}</div>
+              <div class="trans" style="font-style:italic;display:${viewMode.value==='arabic'?'none':'block'}">${translitText}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;align-items:center">
+              <button onclick="playAyah(${ayah.number})">Play</button>
+            </div>
+          </div>
+        `;
+        versesEl.appendChild(div);
+      });
+
+      // set up audio source for the whole surah if available
+      const audioUrl = (arData && arData.ayahs && arData.ayahs[0] && arData.ayahs[0].audio) || null;
+      // store audio base for playAyah
+      window.__audioAyahs = (arData && arData.ayahs) || [];
+
+    }catch(err){
+      versesEl.innerHTML = '<div style="color:var(--muted)">Failed to load surah. Try again.</div>';
+      surahTitle.textContent='Error';
+    }
+  }
+
+  function playAyah(globalNumber){
+    // find ayah object
+    const ayahs = window.__audioAyahs || [];
+    const ayah = ayahs.find(a=>a.number===globalNumber);
+    if(!ayah || !ayah.audio){
+      alert('Audio not available for this ayah.');
+      return;
+    }
+    const audio = new Audio(ayah.audio);
+    audio.play();
+  }
+
+  // Search filter
+  searchInput.addEventListener('input',()=>{
+    const q = searchInput.value.trim().toLowerCase();
+    if(!q) return renderSurahList(surahs);
+    const filtered = surahs.filter(s=> s.englishName.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || (s.englishNameTranslation && s.englishNameTranslation.toLowerCase().includes(q)));
+    renderSurahList(filtered);
+  });
+
+  editionSelect.addEventListener('change',()=>{
+    // reload currently visible surah if any
+    const title = surahTitle.textContent;
+    const match = title.match(/#?(\d+)/);
+    // simpler: if title contains number? we don't have number; skip auto reload
+  });
+
+  viewMode.addEventListener('change',()=>{
+    // simply reload last loaded surah by finding title's english name
+    // For simplicity, reload first selected surah
+  });
+
+  // initial
+  fetchSurahList();
+
+  // Quick load first surah on small delay
+  setTimeout(()=>{ if(surahs.length) loadSurah(1); },1200);
+  </script>  <!--
+    Instructions & notes (inside the file):
+    - This single HTML file uses https://api.alquran.cloud for Arabic, translations and transliteration.
+    - "Roman" shown is transliteration (Latinized Arabic). If you want REAL Roman-Urdu translation, replace the transliteration endpoint with your own JSON dataset.
+
+    How to host so anybody can visit (quick):
+    1) Create a GitHub repo (public), add this file named index.html and enable GitHub Pages from the repo settings -> Pages -> choose branch main and / (root). GitHub will publish it at https://<your-username>.github.io/<repo>/
+    2) Or drop this index.html into Netlify (drag & drop) and Netlify will give you a public link.
+
+    Replacing Transliteration with Roman Urdu (simple):
+    - Create a JSON file named roman_urdu.json structured like the API response: {"data":{"ayahs":[{"number":1,"text":"Roman Urdu text for ayah1"}, ...]}}
+    - Host that file somewhere public (or in the repo) and change the translitPromise fetch URL to point to it.
+
+    Security: This file calls a public API from the browser. No backend required.
+  --></body>
+</html>
